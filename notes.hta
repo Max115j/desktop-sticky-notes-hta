@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Sticky Notes</title>
+<HTA:APPLICATION ID="MiniNotes" BORDER="none" CAPTION="no" SHOWINTASKBAR="no" SINGLEINSTANCE="no" SYSMENU="no" SCROLL="no" INNERBORDER="no" />
+<style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
+    body { background-color: #cbe7fc; color: #1c2833; }
+    .b-top, .b-bot, .b-left, .b-right { position: absolute; background-color: #7aa7cc; z-index: 50; font-size: 1px; line-height: 1px; }
+    .b-top { top: 0; left: 0; width: 100%; height: 1px; }
+    .b-bot { bottom: 0; left: 0; width: 100%; height: 1px; }
+    .b-left { top: 0; left: 0; width: 1px; height: 100%; }
+    .b-right { top: 0; right: 0; width: 1px; height: 100%; }
+    .header { position: absolute; top: 0; left: 0; width: 100%; height: 24px; line-height: 24px; background-color: #b8ddf9; cursor: move; user-select: none; font-family: 'Segoe UI', sans-serif; font-size: 14px; color: #4a6572; z-index: 10; }
+    .h-plus, .h-close { position: absolute; top: 0; padding: 0 6px; cursor: pointer; visibility: hidden; }
+    .h-plus { left: 4px; }
+    .h-close { right: 4px; font-size: 11px; }
+    body.hovered .h-plus, body.hovered .h-close, body.hovered .resizer { visibility: visible; }
+    .h-plus:hover, .h-close:hover { color: #000; background-color: #e4f2fd; }
+    .body-wrap { position: absolute; top: 24px; left: 0; width: 100%; padding: 4px 8px 14px 10px; }
+    textarea { width: 100%; height: 100%; border: none; outline: none; background: transparent; font-family: 'Segoe Print', 'Comic Sans MS', 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.35; color: #1c2833; overflow-y: auto; scrollbar-face-color: #b8ddf9; scrollbar-track-color: #cbe7fc; }
+    .resizer { position: absolute; right: 1px; bottom: 1px; width: 14px; height: 14px; cursor: nwse-resize; font-family: 'Segoe UI', sans-serif; font-size: 11px; line-height: 14px; text-align: center; color: #5d7a8c; user-select: none; z-index: 10; visibility: hidden; }
+</style>
+</head>
+<body id="noteBody" onmouseenter="showCtrls(true)" onmouseleave="showCtrls(false)" oncontextmenu="openMenu(); return false;">
+    <div class="b-top" id="b1"></div><div class="b-bot" id="b2"></div><div class="b-left" id="b3"></div><div class="b-right" id="b4"></div>
+    <div class="header" id="noteHeader" onmousedown="startDrag()">
+        <span class="h-plus" id="btnPlus" onmousedown="window.event.cancelBubble=true;" onclick="createNewNote()">+</span>
+        <span class="h-close" id="btnClose" onmousedown="window.event.cancelBubble=true;" onclick="askCloseNote()">✕</span>
+    </div>
+    <div class="body-wrap" id="bodyWrap"><textarea id="noteText" onkeyup="scheduleSave()" onchange="saveAll()" onblur="saveAll()"></textarea></div>
+    <div class="resizer" id="resizerBtn" onmousedown="startResize()">◢</div>
+    <div id="delModal" style="display:none; position:absolute; top:0; left:0; width:100%; height:100%; z-index:999;">
+        <div style="position:absolute; top:0; left:0; width:100%; height:100%; background:#000000; filter:alpha(opacity=25);"></div>
+        <div style="position:absolute; top:50%; left:50%; width:246px; margin-left:-123px; margin-top:-66px; background:#ffffff; border:1px solid #707070; font-family:'Segoe UI',sans-serif; color:#1e1e1e;">
+            <div style="padding:10px 12px 8px 12px;">
+                <div id="dlgHdr" style="font-size:14px; color:#003399; margin-bottom:5px;"></div>
+                <div id="dlgMsg" style="font-size:11px; color:#222222;"></div>
+            </div>
+            <div style="background:#f0f0f0; border-top:1px solid #dfdfdf; padding:6px 10px;">
+                <label style="font-size:10px; color:#222222; cursor:pointer; display:block; margin-bottom:6px;"><input type="checkbox" id="noAskChk" style="vertical-align:middle; margin:0 4px 0 0;"><span id="dlgChkTxt"></span></label>
+                <div style="text-align:right;">
+                    <input type="button" id="dlgYes" onclick="confirmDel(true)" style="width:58px; height:22px; font-size:11px; background:#e1e1e1; border:1px solid #adadad; cursor:pointer;">
+                    <input type="button" id="dlgNo" onclick="confirmDel(false)" style="width:58px; height:22px; font-size:11px; background:#e1e1e1; border:2px solid #0078d7; cursor:pointer; margin-left:4px;">
+                </div>
+            </div>
+        </div>
+    </div>
+<script>
+    var sysLang = "en";
+    try {
+        var shLang = new ActiveXObject("WScript.Shell");
+        var rawLang = shLang.RegRead("HKCU\\Control Panel\\Desktop\\PreferredUILanguages");
+        var topLang = (typeof rawLang === "string") ? rawLang : new VBArray(rawLang).toArray()[0];
+        if (topLang && topLang.toLowerCase().indexOf("ru") === 0) sysLang = "ru";
+    } catch (e) {
+        sysLang = (navigator.browserLanguage || "en").toLowerCase();
+    }
+    var isRu = (sysLang.indexOf("ru") === 0);
+    var L = isRu ? {
+        title: "Записка", newNote: "Новая записка", delNote: "Удалить записку", resize: "Изменить размер",
+        dlgTitle: "Удалить записку", dlgText: "Вы действительно хотите удалить эту записку?",
+        dlgChk: "Больше не показывать это сообщение", yes: "Да", no: "Нет",
+        cut: "Вырезать", copy: "Копировать", paste: "Вставить", del: "Удалить", selAll: "Выделить все",
+        blue: "Синий", green: "Зеленый", pink: "Розовый", purple: "Сиреневый", white: "Белый", yellow: "Желтый",
+        auto: "Автозапуск", autoErr: "Ошибка доступа к автозагрузке"
+    } : {
+        title: "Sticky Note", newNote: "New Note", delNote: "Delete Note", resize: "Resize",
+        dlgTitle: "Delete Note", dlgText: "Are you sure you want to delete this note?",
+        dlgChk: "Don't show this message again", yes: "Yes", no: "No",
+        cut: "Cut", copy: "Copy", paste: "Paste", del: "Delete", selAll: "Select All",
+        blue: "Blue", green: "Green", pink: "Pink", purple: "Purple", white: "White", yellow: "Yellow",
+        auto: "Run at startup", autoErr: "Startup folder access error"
+    };
+
+    var ROOT_REG = "HKCU\\Software\\MiniNotes\\", NOTE_ID = "default", REG_PATH = ROOT_REG + NOTE_ID + "\\";
+    var themes = {
+        blue: { bg: "#cbe7fc", hd: "#b8ddf9", bd: "#7aa7cc" }, green: { bg: "#ccf5cc", hd: "#b5eab5", bd: "#6ab86a" },
+        pink: { bg: "#f9d2f2", hd: "#f2bce8", bd: "#c77cb9" }, purple: { bg: "#e2d4f9", hd: "#d3bef5", bd: "#9c7ed1" },
+        white: { bg: "#f7f7f7", hd: "#eaeaea", bd: "#999999" }, yellow: { bg: "#fdf8be", hd: "#f9f19d", bd: "#c7bd58" }
+    };
+    var curTheme = "blue", winW = 280, winH = 260, saveTimer = null;
+    var savedX = Math.round((screen.width - 280) / 2), savedY = Math.round((screen.height - 260) / 2);
+
+    var bodyEl = document.getElementById("noteBody"), headEl = document.getElementById("noteHeader");
+    var wrapEl = document.getElementById("bodyWrap"), textEl = document.getElementById("noteText");
+    var resizerEl = document.getElementById("resizerBtn"), modalEl = document.getElementById("delModal");
+    var popup = window.createPopup();
+
+    function applyLang() {
+        document.title = L.title;
+        document.getElementById("btnPlus").title = L.newNote;
+        document.getElementById("btnClose").title = L.delNote;
+        resizerEl.title = L.resize;
+        document.getElementById("dlgHdr").innerText = L.dlgTitle;
+        document.getElementById("dlgMsg").innerText = L.dlgText;
+        document.getElementById("dlgChkTxt").innerText = " " + L.dlgChk;
+        document.getElementById("dlgYes").value = L.yes;
+        document.getElementById("dlgNo").value = L.no;
+    }
+
+    function showCtrls(s) { bodyEl.className = s ? "hovered" : ""; }
+    function getHtaPath() { var p = unescape(location.pathname).replace(/\//g, "\\"); return p.charAt(0) === "\\" ? p.substring(1) : p; }
+
+    function getActiveList() {
+        try {
+            var sh = new ActiveXObject("WScript.Shell");
+            var raw = sh.RegRead(ROOT_REG + "ActiveNotes");
+            if (raw) {
+                var arr = raw.split(","), res = [];
+                for (var i = 0; i < arr.length; i++) if (arr[i] !== "") res.push(arr[i]);
+                if (res.length > 0) return res;
+            }
+        } catch (e) {}
+        return ["default"];
+    }
+    function setActiveList(arr) {
+        try { new ActiveXObject("WScript.Shell").RegWrite(ROOT_REG + "ActiveNotes", arr.join(","), "REG_SZ"); } catch (e) {}
+    }
+
+    function initMultiNotes() {
+        var list = getActiveList(), cmd = "", idx = -1;
+        try { cmd = MiniNotes.commandLine || ""; } catch (e) {}
+        var match = cmd.match(/note_[0-9]+/);
+        if (match) {
+            NOTE_ID = match[0];
+            for (var i = 0; i < list.length; i++) if (list[i] === NOTE_ID) { idx = i; break; }
+        } else {
+            NOTE_ID = list[0];
+            idx = 0;
+        }
+        REG_PATH = ROOT_REG + NOTE_ID + "\\";
+        if (idx !== -1 && idx + 1 < list.length) {
+            var nextId = list[idx + 1];
+            setTimeout(function() {
+                try {
+                    var sh = new ActiveXObject("WScript.Shell");
+                    var mshta = sh.ExpandEnvironmentStrings("%SystemRoot%\\System32\\mshta.exe");
+                    sh.Run('"' + mshta + '" "' + getHtaPath() + '" ' + nextId, 1, false);
+                } catch (e) {}
+            }, 350);
+        }
+    }
+
+    function createNewNote() {
+        saveAll();
+        var newId = "note_" + (new Date().getTime()), list = getActiveList();
+        list.push(newId); setActiveList(list);
+        var nx = Math.min(screen.width - 200, savedX + 30), ny = Math.min(screen.height - 160, savedY + 30);
+        try {
+            var sh = new ActiveXObject("WScript.Shell");
+            var mshta = sh.ExpandEnvironmentStrings("%SystemRoot%\\System32\\mshta.exe");
+            sh.RegWrite(ROOT_REG + newId + "\\X", nx, "REG_DWORD");
+            sh.RegWrite(ROOT_REG + newId + "\\Y", ny, "REG_DWORD");
+            sh.RegWrite(ROOT_REG + newId + "\\Text", "", "REG_SZ");
+            sh.Run('"' + mshta + '" "' + getHtaPath() + '" ' + newId, 1, false);
+        } catch (e) {}
+    }
+
+    function isSkipConfirm() { try { return parseInt(new ActiveXObject("WScript.Shell").RegRead(ROOT_REG + "SkipConfirm"), 10) === 1; } catch (e) { return false; } }
+    function setSkipConfirm(val) { try { new ActiveXObject("WScript.Shell").RegWrite(ROOT_REG + "SkipConfirm", val ? 1 : 0, "REG_DWORD"); } catch (e) {} }
+
+    function askCloseNote() {
+        if (isSkipConfirm()) { performCloseNote(); return; }
+        if (winW < 270 || winH < 165) { window.resizeTo(Math.max(winW, 270), Math.max(winH, 165)); fixLayout(); }
+        modalEl.style.display = "block";
+    }
+    function confirmDel(isYes) {
+        modalEl.style.display = "none";
+        if (isYes) {
+            if (document.getElementById("noAskChk").checked) setSkipConfirm(true);
+            performCloseNote();
+        } else { window.resizeTo(winW, winH); fixLayout(); }
+    }
+    function performCloseNote() {
+        var list = getActiveList(), nextList = [];
+        for (var i = 0; i < list.length; i++) if (list[i] !== NOTE_ID) nextList.push(list[i]);
+        try { new ActiveXObject("WScript.Shell").Run('reg delete "' + ROOT_REG + NOTE_ID + '" /f', 0, true); } catch (e) {}
+        setActiveList(nextList.length === 0 ? ["default"] : nextList);
+        window.close();
+    }
+
+    function fixLayout() {
+        document.body.scrollTop = 0; document.documentElement.scrollTop = 0;
+        var h = document.documentElement.clientHeight - 25;
+        if (h > 20) { wrapEl.style.height = h + "px"; textEl.style.height = (h - 18) + "px"; }
+    }
+    function setTheme(name, doSave) {
+        if (!themes[name]) name = "blue"; curTheme = name;
+        bodyEl.style.backgroundColor = themes[name].bg; headEl.style.backgroundColor = themes[name].hd;
+        textEl.style.scrollbarFaceColor = themes[name].hd; textEl.style.scrollbarTrackColor = themes[name].bg;
+        for (var i = 1; i <= 4; i++) document.getElementById("b" + i).style.backgroundColor = themes[name].bd;
+        if (popup && popup.isOpen) popup.hide();
+        if (doSave) saveAll();
+    }
+    function loadAll() {
+        applyLang(); initMultiNotes(); var txt = "";
+        try {
+            var sh = new ActiveXObject("WScript.Shell");
+            try { txt = sh.RegRead(REG_PATH + "Text"); } catch (e) {}
+            try { curTheme = sh.RegRead(REG_PATH + "Theme"); } catch (e) {}
+            try { winW = parseInt(sh.RegRead(REG_PATH + "W"), 10); } catch (e) {}
+            try { winH = parseInt(sh.RegRead(REG_PATH + "H"), 10); } catch (e) {}
+            try { savedX = parseInt(sh.RegRead(REG_PATH + "X"), 10); } catch (e) {}
+            try { savedY = parseInt(sh.RegRead(REG_PATH + "Y"), 10); } catch (e) {}
+        } catch (e) {}
+        if (isNaN(winW) || winW < 170) winW = 280;
+        if (isNaN(winH) || winH < 130) winH = 260;
+        if (isNaN(savedX) || savedX < -100) savedX = Math.round((screen.width - winW) / 2);
+        if (isNaN(savedY) || savedY < -50) savedY = Math.round((screen.height - winH) / 2);
+        textEl.value = txt; setTheme(curTheme, false);
+        window.resizeTo(winW, winH); window.moveTo(savedX, savedY); fixLayout();
+    }
+    function saveAll() {
+        try {
+            var sh = new ActiveXObject("WScript.Shell");
+            sh.RegWrite(REG_PATH + "Text", textEl.value, "REG_SZ");
+            sh.RegWrite(REG_PATH + "Theme", curTheme, "REG_SZ");
+            sh.RegWrite(REG_PATH + "W", winW, "REG_DWORD");
+            sh.RegWrite(REG_PATH + "H", winH, "REG_DWORD");
+            sh.RegWrite(REG_PATH + "X", savedX, "REG_DWORD");
+            sh.RegWrite(REG_PATH + "Y", savedY, "REG_DWORD");
+        } catch (e) {}
+    }
+    function scheduleSave() { if (saveTimer) clearTimeout(saveTimer); saveTimer = setTimeout(saveAll, 400); }
+    function getLnkPath() { return new ActiveXObject("WScript.Shell").SpecialFolders("Startup") + "\\MiniNotes.lnk"; }
+    function isStartupOn() { try { return new ActiveXObject("Scripting.FileSystemObject").FileExists(getLnkPath()); } catch (e) { return false; } }
+
+    function openMenu() {
+        var autoMark = isStartupOn() ? "✓" : "", pDoc = popup.document;
+        pDoc.open();
+        pDoc.write('<!DOCTYPE html><html><head><style>body{margin:0;padding:2px 0;background:#f5f5f5;border:1px solid #999;font-family:"Segoe UI",sans-serif;font-size:12px;color:#1e1e1e;user-select:none;overflow:hidden;}table{width:100%;border-collapse:collapse;}td{padding:2px 10px;cursor:pointer;line-height:18px;}tr.it:hover td{background:#dcebfa;}td.ic{width:24px;padding:2px 0 2px 7px;text-align:center;font-weight:bold;color:#1c4e80;}.sp{height:1px;font-size:1px;line-height:1px;background:#d8d8d8;margin:2px 4px 2px 24px;}.sw{display:block;width:11px;height:11px;border:1px solid #999;font-size:1px;}</style></head><body><table>');
+        pDoc.write('<tr class="it" onclick="parent.execCmd(\'Cut\')"><td class="ic"></td><td>' + L.cut + '</td></tr><tr class="it" onclick="parent.execCmd(\'Copy\')"><td class="ic"></td><td>' + L.copy + '</td></tr><tr class="it" onclick="parent.execCmd(\'Paste\')"><td class="ic"></td><td>' + L.paste + '</td></tr><tr class="it" onclick="parent.execCmd(\'Delete\')"><td class="ic"></td><td>' + L.del + '</td></tr>');
+        pDoc.write('<tr><td colspan="2" style="padding:0;height:5px;"><div class="sp"></div></td></tr><tr class="it" onclick="parent.selectAllText()"><td class="ic"></td><td>' + L.selAll + '</td></tr><tr><td colspan="2" style="padding:0;height:5px;"><div class="sp"></div></td></tr>');
+        pDoc.write('<tr class="it" onclick="parent.setTheme(\'blue\',true)"><td class="ic"><span class="sw" style="background:#cbe7fc;"></span></td><td>' + L.blue + '</td></tr><tr class="it" onclick="parent.setTheme(\'green\',true)"><td class="ic"><span class="sw" style="background:#ccf5cc;"></span></td><td>' + L.green + '</td></tr><tr class="it" onclick="parent.setTheme(\'pink\',true)"><td class="ic"><span class="sw" style="background:#f9d2f2;"></span></td><td>' + L.pink + '</td></tr>');
+        pDoc.write('<tr class="it" onclick="parent.setTheme(\'purple\',true)"><td class="ic"><span class="sw" style="background:#e2d4f9;"></span></td><td>' + L.purple + '</td></tr><tr class="it" onclick="parent.setTheme(\'white\',true)"><td class="ic"><span class="sw" style="background:#f7f7f7;"></span></td><td>' + L.white + '</td></tr><tr class="it" onclick="parent.setTheme(\'yellow\',true)"><td class="ic"><span class="sw" style="background:#fdf8be;"></span></td><td>' + L.yellow + '</td></tr>');
+        pDoc.write('<tr><td colspan="2" style="padding:0;height:5px;"><div class="sp"></div></td></tr><tr class="it" onclick="parent.toggleStartup()"><td class="ic">' + autoMark + '</td><td>' + L.auto + '</td></tr></table></body></html>');
+        pDoc.close(); popup.show(window.event.clientX, window.event.clientY, 155, 284, document.body);
+    }
+
+    function execCmd(cmd) { popup.hide(); textEl.focus(); try { document.execCommand(cmd); } catch (e) {} scheduleSave(); }
+    function selectAllText() { popup.hide(); textEl.focus(); textEl.select(); }
+
+    function toggleStartup() {
+        if (popup && popup.isOpen) popup.hide();
+        try {
+            var fso = new ActiveXObject("Scripting.FileSystemObject"), lnkPath = getLnkPath();
+            if (fso.FileExists(lnkPath)) { fso.DeleteFile(lnkPath); }
+            else {
+                var lnk = new ActiveXObject("WScript.Shell").CreateShortcut(lnkPath);
+                lnk.TargetPath = getHtaPath(); lnk.Save();
+            }
+        } catch (e) { alert(L.autoErr); }
+    }
+
+    var isDragging = false, offX, offY;
+    function startDrag() {
+        isDragging = true; offX = window.event.screenX - window.screenLeft; offY = window.event.screenY - window.screenTop;
+        headEl.setCapture();
+        headEl.onmousemove = function() { if (isDragging && window.event.button === 1) window.moveTo(window.event.screenX - offX, window.event.screenY - offY); else if (isDragging) stopDrag(); };
+        headEl.onmouseup = stopDrag; headEl.onlosecapture = stopDrag;
+    }
+    function stopDrag() {
+        if (!isDragging) return; isDragging = false; headEl.onmousemove = headEl.onmouseup = headEl.onlosecapture = null;
+        try { headEl.releaseCapture(); } catch (e) {}
+        savedX = window.screenLeft; savedY = window.screenTop; saveAll();
+    }
+
+    var isResizing = false, baseW, baseH, startMX, startMY;
+    function startResize() {
+        window.event.cancelBubble = true; isResizing = true; baseW = winW; baseH = winH; startMX = window.event.screenX; startMY = window.event.screenY;
+        resizerEl.setCapture();
+        resizerEl.onmousemove = function() {
+            if (!isResizing || window.event.button !== 1) { if (isResizing) stopResize(); return; }
+            winW = Math.max(170, baseW + (window.event.screenX - startMX)); winH = Math.max(130, baseH + (window.event.screenY - startMY));
+            window.resizeTo(winW, winH); fixLayout();
+        };
+        resizerEl.onmouseup = stopResize; resizerEl.onlosecapture = stopResize;
+    }
+    function stopResize() {
+        if (!isResizing) return; isResizing = false; resizerEl.onmousemove = resizerEl.onmouseup = resizerEl.onlosecapture = null;
+        try { resizerEl.releaseCapture(); } catch (e) {} saveAll();
+    }
+
+    setInterval(function() { if (window.screenLeft < -1000 || window.screenTop < -1000) window.moveTo(savedX, savedY); }, 1000);
+    loadAll();
+</script>
+</body>
+</html>
